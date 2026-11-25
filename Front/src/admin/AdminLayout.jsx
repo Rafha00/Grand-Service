@@ -7,6 +7,7 @@ import { RoleContext, useCan } from './AdminMenuLink';
 // [ลิงก์, ชื่อ, ไอคอน, สิทธิ์ที่ต้องมี]
 const MENU = [
   ['/admin', 'ภาพรวม', 'fa-chart-simple'],
+  ['/admin/checkout', 'ชำระเงิน', 'fa-cash-register'],
   ['/admin/users', 'ผู้ใช้', 'fa-user', 'users'],
   ['/admin/products', 'สินค้า', 'fa-clock'],
   ['/admin/inventory', 'สต็อก', 'fa-box'],

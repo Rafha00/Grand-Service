@@ -32,7 +32,7 @@ export const bookingApi = {
 
 // สร้างสินค้าส่งรูปด้วย (multipart) แต่แก้ไขส่งเป็น JSON
 export const productApi = {
-  ...crud('/products', '/admin/products'),
+  ...crud('/admin/products', '/admin/products'),
   create: function (data) { return axiosClient.post('/admin/products', data, multipart).then(body); },
   // images
   addImages: function (id, images) {
@@ -52,6 +52,12 @@ export const brandApi = {
 export const categoryApi = crud('/categories', '/admin/categories');
 export const locationApi = crud('/admin/locations', '/admin/locations');
 export const inventoryApi = crud('/inventory', '/admin/inventory');
+
+// ชำระเงินหน้าร้าน: ส่งแค่ id ของเรือนที่ขาย ราคาคิดฝั่ง server
+export const saleApi = {
+  list: function () { return get('/admin/sales'); },
+  create: function (data) { return axiosClient.post('/admin/sales', data).then(body); },
+};
 
 export function errorMessage(err) {
   const data = err && err.response && err.response.data;

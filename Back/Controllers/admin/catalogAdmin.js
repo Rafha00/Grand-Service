@@ -2,6 +2,30 @@
 import { catalogDb as supabase } from '../../Config/db.js';
 import { callService } from '../../Services/internal.js';
 
+const PRODUCT_SELECT = '*, brands (id, name, logo_url), Categories (id, name), Product_Images (*)';
+
+// สินค้าทั้งหมดพร้อมแบรนด์ หมวดหมู่ รูป (หน้าตาข้อมูลเหมือน GET /api/products เดิม)
+const fetchAllProducts = () => supabase.from('Products').select(PRODUCT_SELECT);
+
+// จำนวนเรือนพร้อมขายต่อสินค้าจาก Inventory Service { [product_id]: n }, ถ้า Inventory ล่ม = null
+const fetchAvailableCounts = () =>
+  callService('inventory', '/internal/inventory/available').catch((err) => {
+    console.error('ดึงจำนวนสต็อกไม่ได้:', err.message);
+    return null;
+  });
+
+// หน้าร้าน GET /api/products: แสดงเฉพาะสินค้าที่เปิดแสดง และมีของพร้อมขายอย่างน้อย 1 เรือน (หมดสต็อก = ซ่อนอัตโนมัติ)
+// ถ้า Inventory ล่ม ยังแสดงสินค้าที่เปิดแสดงตามปกติ (หน้าร้านไม่ว่างเปล่า)
+export const shopProducts = async (req, res) => {
+  try {
+    const [{ data, error }, available] = await Promise.all([fetchAllProducts().eq('is_active', true), fetchAvailableCounts()]);
+    if (error) return res.status(400).json({ error: error.message });
+    res.json(available ? data.filter((p) => available[p.id] > 0) : data);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
+
 const PRODUCT_BUCKET = 'product-images';
 const TEXT_FIELDS = ['name', 'model', 'reference_number', 'condition', 'movement', 'case_size', 'case_material', 'warranty'];
 
@@ -98,6 +122,17 @@ export const deleteProduct = async (req, res) => {
     return res.status(200).json({ message: 'ลบสินค้าเรียบร้อย' });
   } catch (err) {
     return res.status(500).json({ message: err.message });
+  }
+};
+
+// แอดมิน: สินค้าทุกตัว (รวมที่ซ่อน / หมดสต็อก) + available_count = จำนวนเรือนพร้อมขาย (null = ดึงจาก Inventory ไม่ได้)
+export const adminListProducts = async (req, res) => {
+  try {
+    const [{ data, error }, available] = await Promise.all([fetchAllProducts(), fetchAvailableCounts()]);
+    if (error) throw error;
+    res.json(data.map((p) => ({ ...p, available_count: available ? available[p.id] || 0 : null })));
+  } catch (err) {
+    res.status(500).json({ message: err.message });
   }
 };
 

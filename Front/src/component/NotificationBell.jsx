@@ -54,7 +54,7 @@ export default function NotificationBell({ customerId }) {
   const handleMarkAllAsRead = async () => {
     if (!customerId || unreadCount === 0) return;
     try {
-      await axiosClient.patch(`/notifications/user/${customerId}/read-all`);
+      await axiosClient.patch(`/notifications/read-all/${customerId}`);
       setNotifications(prev => prev.map(item => ({ ...item, is_read: true })));
     } catch (err) {
       console.error(err);

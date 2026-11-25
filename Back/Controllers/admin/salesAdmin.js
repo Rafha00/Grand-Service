@@ -1,0 +1,132 @@
+// Inventory Service: การขาย / ชำระเงินหน้าร้าน (ตาราง Sales, Sale_Items ใน schema inventory)
+// ราคาคิดฝั่ง server จาก Catalog เสมอ (ไม่เชื่อราคาที่หน้าเว็บส่งมา)
+import { inventoryDb as supabase } from '../../Config/db.js';
+import { callService } from '../../Services/internal.js';
+
+const PAYMENT_METHODS = ['cash', 'transfer']; // เงินสด / QR
+const money = (n) => Math.round(Number(n) * 100) / 100;
+
+// ยังไม่ได้สร้างตาราง inventory.Sales / Sale_Items: บอกวิธีแก้แทนข้อความ error ของฐานข้อมูล
+const NO_TABLE = 'ยังไม่ได้สร้างตารางการขาย (inventory.Sales) ในฐานข้อมูล ให้ Admin รัน SQL สร้างตารางใน Supabase ก่อน';
+const fail = (res, err) => (err && (err.code === 'PGRST205' || /Sales|Sale_Items/.test(err.message || '')) && /schema cache|does not exist/.test(err.message || '')
+  ? res.status(503).json({ message: NO_TABLE })
+  : res.status(500).json({ message: err.message }));
+
+// เลขใบเสร็จ GS-YYYYMMDD-0001 (นับต่อจากใบล่าสุดของวันนั้น ตามเวลาไทย)
+const nextReceiptNo = async () => {
+  const day = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' }).replaceAll('-', '');
+  const prefix = `GS-${day}-`;
+  const { data, error } = await supabase.from('Sales').select('receipt_no').like('receipt_no', `${prefix}%`)
+    .order('receipt_no', { ascending: false }).limit(1);
+  if (error) throw error;
+  const last = data[0] ? Number(data[0].receipt_no.slice(prefix.length)) : 0;
+  return prefix + String(last + 1).padStart(4, '0');
+};
+
+// คืนสถานะเรือนที่ล็อกไว้กลับเป็นพร้อมขาย (ใช้ตอนบันทึกใบเสร็จไม่สำเร็จ)
+const releaseUnits = (ids) => supabase.from('Inventory').update({ status: 'available' }).in('id', ids).eq('status', 'sold');
+
+// POST /api/admin/sales
+// คิดเงินหน้าเคาน์เตอร์ (ไม่เกี่ยวกับการจอง: การจองคือนัดเข้ามาดูสินค้าเท่านั้น)
+// body: { items: [inventory_id], discount, payment_method, cash_received, customer_name, customer_phone, note }
+export const createSale = async (req, res) => {
+  const ids = [...new Set([].concat(req.body.items || []).map(String))];
+  let locked = [];
+  let saleId = null;
+  try {
+    const { payment_method, note } = req.body;
+    if (!ids.length) return res.status(400).json({ message: 'ยังไม่ได้เลือกสินค้า' });
+    if (!PAYMENT_METHODS.includes(payment_method)) return res.status(400).json({ message: 'กรุณาเลือกวิธีชำระเงิน' });
+
+    // 1) เรือนที่เลือกต้องมีอยู่จริงและพร้อมขาย
+    const { data: units, error: unitErr } = await supabase.from('Inventory').select('*').in('id', ids);
+    if (unitErr) throw unitErr;
+    if (units.length !== ids.length) return res.status(400).json({ message: 'ไม่พบบางรายการในสต็อก' });
+    const notReady = units.filter((u) => u.status !== 'available');
+    if (notReady.length) {
+      return res.status(409).json({ message: `ขายไม่ได้: ${notReady.map((u) => u.serial_number || u.id).join(', ')} ไม่ได้อยู่ในสถานะพร้อมขาย` });
+    }
+
+    // 2) ราคาจาก Catalog (เรียกแบบ internal ได้สินค้าครบทุกตัว)
+    const products = await callService('catalog', '/api/products');
+    const productById = Object.fromEntries(products.map((p) => [String(p.id), p]));
+    const lines = units.map((u) => {
+      const p = productById[String(u.product_id)] || {};
+      return {
+        inventory_id: String(u.id), product_id: u.product_id != null ? String(u.product_id) : null,
+        product_name: [p.brands && p.brands.name, p.name].filter(Boolean).join(' ') || 'สินค้า',
+        sku: u.sku || null, serial_number: u.serial_number || null, price: money(p.price || 0),
+      };
+    });
+    const subtotal = money(lines.reduce((sum, l) => sum + l.price, 0));
+    const discount = Math.min(Math.max(money(req.body.discount || 0), 0), subtotal);
+    const total = money(subtotal - discount);
+
+    let cashReceived = null;
+    let change = null;
+    if (payment_method === 'cash') {
+      cashReceived = money(req.body.cash_received || 0);
+      if (cashReceived < total) return res.status(400).json({ message: 'รับเงินมาไม่พอ' });
+      change = money(cashReceived - total);
+    }
+
+    // 3) ล็อกเรือน: เปลี่ยนเป็นขายแล้ว เฉพาะที่ยังพร้อมขาย (กันขายซ้ำถ้ามีคนกดพร้อมกัน)
+    const { data: soldRows, error: lockErr } = await supabase.from('Inventory').update({ status: 'sold' })
+      .in('id', ids).eq('status', 'available').select('id');
+    if (lockErr) throw lockErr;
+    locked = soldRows.map((r) => r.id);
+    if (locked.length !== ids.length) {
+      await releaseUnits(locked);
+      locked = [];
+      return res.status(409).json({ message: 'มีบางเรือนเพิ่งถูกขายไป กรุณาเลือกใหม่' });
+    }
+
+    // 4) บันทึกใบเสร็จ (เลขซ้ำเพราะคิดเงินพร้อมกัน = ลองเลขถัดไป)
+    let sale = null;
+    for (let attempt = 0; attempt < 3 && !sale; attempt++) {
+      const { data, error } = await supabase.from('Sales').insert({
+        receipt_no: await nextReceiptNo(), customer_name: (req.body.customer_name || '').trim() || null,
+        customer_phone: (req.body.customer_phone || '').trim() || null,
+        subtotal, discount, total, payment_method, cash_received: cashReceived, change_due: change,
+        note: (note || '').trim() || null, staff_id: req.user.id,
+      }).select('*').single();
+      if (error && error.code !== '23505') throw error;
+      sale = data;
+    }
+    if (!sale) throw new Error('สร้างเลขใบเสร็จไม่สำเร็จ ลองใหม่อีกครั้ง');
+    saleId = sale.id;
+
+    const { data: items, error: itemErr } = await supabase.from('Sale_Items')
+      .insert(lines.map((l) => ({ ...l, sale_id: sale.id }))).select('*');
+    if (itemErr) throw itemErr;
+
+    return res.status(201).json({ message: 'ชำระเงินเรียบร้อย', data: { ...sale, Sale_Items: items } });
+  } catch (err) {
+    // ย้อนกลับ: ลบใบเสร็จที่สร้างค้าง และคืนสต็อกเป็นพร้อมขาย
+    if (saleId) await supabase.from('Sales').delete().eq('id', saleId);
+    if (locked.length) await releaseUnits(locked);
+    return fail(res, err);
+  }
+};
+
+// GET /api/admin/sales  (200 ใบล่าสุด พร้อมรายการสินค้า)
+export const getSales = async (req, res) => {
+  try {
+    const { data, error } = await supabase.from('Sales').select('*, Sale_Items(*)')
+      .order('created_at', { ascending: false }).limit(200);
+    if (error) throw error;
+    return res.json(data);
+  } catch (err) {
+    return fail(res, err);
+  }
+};
+
+// ---------- internal API ----------
+// ยอดขายวันนี้ ให้หน้าภาพรวม (Admin Service)
+export const internalSalesStats = async (req, res) => {
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
+  const { data, error } = await supabase.from('Sales').select('total')
+    .gte('created_at', `${today}T00:00:00+07:00`).lt('created_at', `${today}T23:59:59.999+07:00`);
+  if (error) return res.json({ salesToday: null, salesTodayCount: null }); // ยังไม่ได้สร้างตาราง: ไม่ทำให้หน้าภาพรวมพัง
+  res.json({ salesToday: money(data.reduce((s, r) => s + Number(r.total), 0)), salesTodayCount: data.length });
+};

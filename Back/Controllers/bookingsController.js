@@ -158,13 +158,17 @@ export const createBooking = async (req, res) => {
 
     if (error) throw error;
 
-    // 5. แจ้งเตือนตอนส่งคำขอจองคิวสำเร็จ
-    await createNotification({
-      userId: finalCustomerId,
-      title: 'ส่งคำขอจองคิวสำเร็จ',
-      message: `รายการจอง ${product_name || 'เข้าชมสินค้า'} วันที่ ${booking_date} เวลา ${booking_time} น. อยู่ระหว่างรอการตรวจสอบ`,
-      type: 'info'
-    });
+    // 5. แจ้งเตือนตอนส่งคำขอจองคิวสำเร็จ (ถ้าแจ้งเตือนพลาด การจองยังสำเร็จ ไม่ตอบ error ให้ลูกค้า)
+    try {
+      await createNotification({
+        userId: finalCustomerId,
+        title: 'ส่งคำขอจองคิวสำเร็จ',
+        message: `รายการจอง ${product_name || 'เข้าชมสินค้า'} วันที่ ${booking_date} เวลา ${booking_time} น. อยู่ระหว่างรอการตรวจสอบ`,
+        type: 'info'
+      });
+    } catch (notiErr) {
+      console.error('⚠️ แจ้งเตือนตอน createBooking ไม่สำเร็จ:', notiErr.message);
+    }
 
     return res.status(201).json({ success: true, data });
   } catch (error) {

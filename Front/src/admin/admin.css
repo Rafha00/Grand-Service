@@ -13,3 +13,11 @@
 .admin-root button:hover .gold-shine { filter: drop-shadow(0 0 6px rgba(245, 197, 66, 0.8)); animation-duration: 1.2s; }
 @keyframes gold-shine { from { background-position: 100% 0; } to { background-position: -150% 0; } }
 @media (prefers-reduced-motion: reduce) { .admin-root .gold-shine { animation: none; } }
+
+/* พิมพ์ใบเสร็จ: แสดงเฉพาะ .print-area บนกระดาษขาว */
+@media print {
+  body * { visibility: hidden !important; }
+  .print-area, .print-area * { visibility: visible !important; }
+  .print-area { position: absolute; top: 0; left: 0; width: 80mm; max-height: none !important; overflow: visible !important; border-radius: 0; box-shadow: none; }
+  .no-print { display: none !important; }
+}

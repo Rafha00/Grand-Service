@@ -7,6 +7,7 @@ import Dashboard from './pages/Dashboard';
 import Users from './pages/Users';
 import Catalog from './pages/Catalog';
 import Inventory from './pages/Inventory';
+import Checkout from './pages/Checkout';
 import Bookings from './pages/Bookings';
 import AuditLogs from './pages/AuditLogs';
 import Locations from './pages/Locations';
@@ -40,6 +41,7 @@ export default function AdminRoutes() {
           <Route path="products" element={<Catalog />} />
           <Route path="brands" element={<Navigate to="/admin/products?tab=brands" replace />} />
           <Route path="categories" element={<Navigate to="/admin/products?tab=categories" replace />} />
+          <Route path="checkout" element={<Checkout />} />
           <Route path="inventory" element={<Inventory />} />
           <Route path="bookings" element={<Bookings />} />
           <Route path="locations" element={<Locations />} />

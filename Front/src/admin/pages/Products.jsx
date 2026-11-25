@@ -12,6 +12,15 @@ const FIELDS = [
 const empty = { ...Object.fromEntries(FIELDS.map(function (f) { return [f[0], '']; })), brand_id: '', category_id: '', is_active: true };
 const noFilter = { search: '', brand: '', category: '', status: '' };
 
+// สถานะบนหน้าร้าน: ซ่อนเอง (is_active ปิด) / หมดสต็อก (ไม่มีเรือนพร้อมขาย → หน้าร้านซ่อนให้อัตโนมัติ) / แสดง
+const SHOP_STATUS = { on: ['แสดง', 'on'], out: ['หมดสต็อก', 'warn'], off: ['ซ่อน', 'off'] };
+const SHOP_STATUS_TABS = Object.entries(SHOP_STATUS).map(function ([key, [label]]) { return [key, label]; });
+
+function shopStatus(p) {
+  if (!p.is_active) return 'off';
+  return p.available_count === 0 ? 'out' : 'on';
+}
+
 function firstImage(p) {
   const imgs = (p.Product_Images || []).slice().sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0); });
   return imgs[0] && imgs[0].image_url;
@@ -104,7 +113,7 @@ export default function Products({ tabs }) {
   const filtered = (products || []).filter(function (p) {
     return (!filter.brand || String(p.brand_id) === filter.brand)
       && (!filter.category || String(p.category_id) === filter.category)
-      && (!filter.status || String(!!p.is_active) === filter.status)
+      && (!filter.status || shopStatus(p) === filter.status)
       && `${p.name} ${p.model} ${p.reference_number}`.toLowerCase().includes(filter.search.toLowerCase());
   });
 
@@ -121,7 +130,7 @@ export default function Products({ tabs }) {
       {tabs}
 
       <FilterBar
-        tabs={countTabs(products, [['true', 'แสดง'], ['false', 'ซ่อน']], function (p) { return String(!!p.is_active); })}
+        tabs={countTabs(products, SHOP_STATUS_TABS, shopStatus)}
         value={filter.status} onChange={setF('status')}
         onClear={(filter.brand || filter.category) && function () { setFilter({ ...filter, brand: '', category: '' }); }}>
         <FilterSelect value={filter.brand} onChange={setF('brand')} all="ทุกแบรนด์" options={toOptions(brands)} />
@@ -129,7 +138,7 @@ export default function Products({ tabs }) {
       </FilterBar>
 
       <Table
-        headers={['', 'ชื่อ', 'แบรนด์', 'หมวดหมู่', 'ราคา', 'สถานะ', '']}
+        headers={['', 'ชื่อ', 'แบรนด์', 'หมวดหมู่', 'ราคา', 'พร้อมขาย', 'หน้าร้าน', '']}
         rows={products && filtered}
         renderRow={function (p) {
           const img = firstImage(p);
@@ -140,7 +149,8 @@ export default function Products({ tabs }) {
               <Td>{p.brands ? p.brands.name : '-'}</Td>
               <Td>{p.Categories ? p.Categories.name : '-'}</Td>
               <Td>{p.price != null ? Number(p.price).toLocaleString() : '-'}</Td>
-              <Td><Badge tone={p.is_active ? 'on' : 'off'}>{p.is_active ? 'แสดง' : 'ซ่อน'}</Badge></Td>
+              <Td className={p.available_count === 0 ? 'text-neutral-400' : ''}>{p.available_count == null ? '-' : p.available_count}</Td>
+              <Td>{(function () { const [label, tone] = SHOP_STATUS[shopStatus(p)]; return <Badge tone={tone}>{label}</Badge>; })()}</Td>
               <RowActions
                 onEdit={can('catalogEdit') && function () { setImages([]); ed.open(p); }}
                 onDelete={can('catalogEdit') && function () { confirmRun(p.name, function () { return productApi.remove(p.id); }, 'ลบสินค้าแล้ว').then(reload); }}

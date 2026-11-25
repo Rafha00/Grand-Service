@@ -32,12 +32,6 @@ export const selfOrStaff = (param) => (req, res, next) => {
   return staffOnly(req, res, next);
 };
 
-// ใช้ใน Booking Service (เจ้าของตาราง Notifications)
-export const ownsNotification = async (req, res, next) => {
-  const { data } = await bookingDb.from('Notifications').select('customer_id').eq('id', req.params.id).maybeSingle();
-  if (data && String(data.customer_id) === String(req.user.id)) return next();
-  return staffOnly(req, res, next);
-};
 
 // ==========================================
 // Audit log: audit('products', 'UPDATE')
@@ -49,6 +43,7 @@ const TABLES = {
   brands: [catalogDb, 'brands'],
   categories: [catalogDb, 'Categories'],
   inventory: [inventoryDb, 'Inventory'],
+  sales: [inventoryDb, 'Sales'],
   bookings: [bookingDb, 'bookings'],
   locations: [bookingDb, 'locations'],
 };

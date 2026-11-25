@@ -28,6 +28,15 @@ export const internalStats = async (req, res) => {
   res.json({ inventory: results[0].count ?? 0, inventoryByStatus: byStatus });
 };
 
+// จำนวนเรือนที่พร้อมขายของแต่ละสินค้า { [product_id]: n } ให้ Catalog ใช้ซ่อนสินค้าที่หมดสต็อกจากหน้าร้าน
+export const internalAvailable = async (req, res) => {
+  const { data, error } = await supabase.from('Inventory').select('product_id').eq('status', 'available').range(0, 9999);
+  if (error) return res.status(500).json({ message: error.message });
+  const counts = {};
+  data.forEach((row) => { counts[row.product_id] = (counts[row.product_id] || 0) + 1; });
+  res.json(counts);
+};
+
 export const internalCount = async (req, res) => {
   let query = supabase.from('Inventory').select('*', { count: 'exact', head: true });
   if (req.query.product_id) query = query.eq('product_id', req.query.product_id);

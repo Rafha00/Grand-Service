@@ -27,5 +27,4 @@ export const internal = express.Router();
 internal.use(internalOnly);
 internal.get('/stats', internalStats);
 internal.get('/count', internalCount);
-
 export default router;

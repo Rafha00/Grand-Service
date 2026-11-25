@@ -1,43 +1,7 @@
-import { bookingDb as supabase, authDb } from '../Config/db.js';
+import { bookingDb as supabase } from '../Config/db.js';
 
-// ซิงก์ข้อมูลพื้นฐานผู้ใช้จาก auth_svc.Profiles มาไว้ใน Profiles ของ bookingDb (เพื่อให้ผ่าน Foreign Key)
-const ensureProfile = async (userId) => {
-  if (!userId) return null;
-
-  // 1. เช็กว่ามี ID นี้ใน Profiles แล้วหรือยัง
-  const { data: existing } = await supabase
-    .from('Profiles')
-    .select('id')
-    .eq('id', userId)
-    .maybeSingle();
-
-  if (existing?.id) return existing.id;
-
-  // 2. ถ้ายังไม่มี ให้ดึงข้อมูลพื้นฐานจาก auth_svc.Profiles (ไม่ดึง password_hash)
-  const { data: authUser, error: authErr } = await authDb
-    .from('Profiles')
-    .select('id, email, role, full_name, phone')
-    .eq('id', userId)
-    .maybeSingle();
-
-  if (authErr || !authUser) return userId;
-
-  // 3. ซิงก์ลงตาราง Profiles
-  const { data: created, error: insertErr } = await supabase
-    .from('Profiles')
-    .upsert([{
-      id: authUser.id,
-      email: authUser.email,
-      role: authUser.role || 'Customer',
-      full_name: authUser.full_name || null,
-      phone: authUser.phone || null
-    }])
-    .select('id')
-    .single();
-
-  if (insertErr) return userId;
-  return created.id;
-};
+// ตาราง booking.Notifications ไม่ผูก foreign key กับ Profiles (Database per Service: ข้าม service ไม่ผูก FK)
+// จึงบันทึก user_id ได้ตรงๆ ไม่ต้องซิงก์ข้อมูลผู้ใช้จาก auth_svc มาเก็บซ้ำ
 
 // ดึงรายการแจ้งเตือน (เช็กสิทธิ์เจ้าของบัญชี ป้องกัน IDOR)
 export const getUserNotifications = async (req, res) => {
@@ -112,12 +76,10 @@ export const markAllAsRead = async (req, res) => {
 
 // สร้างการแจ้งเตือนใหม่ (เรียกใช้ภายใน Backend เท่านั้น)
 export const createNotification = async ({ userId, title, message, type = 'info' }) => {
-  const validProfileId = await ensureProfile(userId);
-
   const { data, error } = await supabase
     .from('Notifications')
     .insert([{
-      user_id: validProfileId,
+      user_id: userId,
       title,
       message,
       type,

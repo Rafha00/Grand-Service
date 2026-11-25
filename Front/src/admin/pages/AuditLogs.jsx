@@ -6,7 +6,7 @@ const ACTIONS = { CREATE: ['เพิ่ม', 'on'], UPDATE: ['แก้ไข',
 // ตัวกรองแบบ CRUD: เปลี่ยนสถานะ / Role / เพิ่มรูป นับเป็นการแก้ไข
 const CRUD = { CREATE: 'CREATE', UPDATE: 'UPDATE', STATUS: 'UPDATE', ROLE: 'UPDATE', IMAGES: 'UPDATE', DELETE: 'DELETE' };
 const CRUD_OPTIONS = [['CREATE', 'เพิ่ม'], ['UPDATE', 'แก้ไข'], ['DELETE', 'ลบ']];
-const ENTITIES = { products: 'สินค้า', brands: 'แบรนด์', categories: 'หมวดหมู่', inventory: 'สต็อก', bookings: 'การจอง', users: 'ผู้ใช้', locations: 'สาขา' };
+const ENTITIES = { products: 'สินค้า', brands: 'แบรนด์', categories: 'หมวดหมู่', inventory: 'สต็อก', bookings: 'การจอง', users: 'ผู้ใช้', locations: 'สาขา', sales: 'การขาย' };
 
 const noFilter = { entity: '', action: '', date: '' };
 
@@ -29,6 +29,8 @@ const FIELD_LABELS = {
   booking_date: 'วันที่จอง', booking_time: 'เวลา', location_name: 'สาขา', product_name: 'สินค้า', customer_id: 'ลูกค้า (id)',
   inventory_id: 'สต็อก (id)', note: 'หมายเหตุ', address: 'ที่อยู่', image_urls: 'รูป (ลิงก์)',
   created_at: 'สร้างเมื่อ', updated_at: 'แก้ไขเมื่อ',
+  items: 'เรือนที่ขาย (id)', discount: 'ส่วนลด', payment_method: 'ชำระด้วย', cash_received: 'รับเงิน',
+  customer_name: 'ชื่อลูกค้า', customer_phone: 'เบอร์ลูกค้า', booking_id: 'การจอง (id)',
 };
 
 function display(value) {

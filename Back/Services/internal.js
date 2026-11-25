@@ -26,5 +26,7 @@ export const callService = async (service, path, { method = 'GET', body } = {}) 
 };
 
 // route /internal/* เรียกได้เฉพาะ service ด้วยกัน (Gateway ไม่ส่ง /internal ออกไปข้างนอก)
+export const isInternal = (req) => req.get('x-internal-token') === token();
+
 export const internalOnly = (req, res, next) =>
-  req.get('x-internal-token') === token() ? next() : res.status(403).json({ message: 'internal only' });
+  isInternal(req) ? next() : res.status(403).json({ message: 'internal only' });

@@ -10,6 +10,7 @@ export const getStats = async (req, res) => {
       callService('catalog', '/internal/catalog/stats'),
       callService('inventory', '/internal/inventory/stats'),
       callService('booking', '/internal/booking/stats'),
+      callService('inventory', '/internal/inventory/sales-stats').catch(() => ({})),
     ]);
     return res.status(200).json(Object.assign({}, ...parts));
   } catch (err) {
