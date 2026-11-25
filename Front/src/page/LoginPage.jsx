@@ -30,7 +30,7 @@ export default function LoginPage() {
         showConfirmButton: false,
         timer: 1500,
         customClass: { popup: 'rounded-2xl border border-gray-800' }
-      }).then(() => navigate('/profile'));
+      }).then(() => navigate('/'));
       
     } catch (err) {
       console.error("❌ ล็อกอินไม่สำเร็จ Error:", err);

@@ -113,9 +113,7 @@ export default function BookingModal({ isOpen, onClose, selectedProduct }) {
         });
         const booked = (res.data.bookedTimes || []).map(t => t.slice(0, 5));
         setBookedTimes(booked);
-        if (booked.includes(selectedTime)) {
-          setSelectedTime(null);
-        }
+        setSelectedTime(prev => (prev && booked.includes(prev) ? null : prev));
       } catch (error) {
         console.error('Error fetching booked slots:', error);
       }
@@ -164,7 +162,7 @@ export default function BookingModal({ isOpen, onClose, selectedProduct }) {
         type: 'success',
         title: 'จองคิวสำเร็จเรียบร้อยแล้ว!',
         message: `นัดหมายวันที่ ${selectedDate} ${THAI_MONTHS[currentMonth]} ${currentYear} เวลา ${selectedTime} น. ณ ${selectedLocation?.name}`,
-        redirectTo: '/home'
+        redirectTo: '/'
       });
     } catch (error) {
       const isUnauthorized = error.response?.status === 401;

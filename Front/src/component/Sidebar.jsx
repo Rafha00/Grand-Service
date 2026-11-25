@@ -45,7 +45,7 @@ const Sidebar = () => {
   return (
     <div className="w-full bg-[#0a0a0a] text-white flex flex-wrap items-center justify-between gap-4 px-6 lg:px-10 py-3.5 border-b border-gray-800">
       <div className="flex items-center gap-6 sm:gap-10">
-        <Link to="/home" className="text-left block">
+        <Link to="/" className="text-left block">
           <h2 className="text-xl font-serif font-semibold tracking-widest uppercase leading-none">
             Grand
           </h2>
@@ -55,7 +55,7 @@ const Sidebar = () => {
         </Link>
 
         <nav className="flex items-center gap-1.5 sm:gap-2">
-          <Link to="/home" className={getNavClass('/home')}>
+          <Link to="/" className={getNavClass('/')}>
             Home
           </Link>
           <Link to="/profile" className={getNavClass('/profile')}>
