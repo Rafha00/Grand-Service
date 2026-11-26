@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import { userApi } from '../adminApi';
-import { getProfileAPI } from '../../api/authApi';
-import { PageHeader, FilterBar, countTabs, Table, Td, RowActions, EditorModal, Field, SearchInput, useLoad, useEditor, askRun, confirmRun, searchRows, inputClass } from '../ui';
+import { PageHeader, FilterBar, countTabs, Table, Td, RowActions, EditorModal, Field, SearchInput, useLoad, useMe, useEditor, askRun, confirmRun, searchRows, inputClass } from '../ui';
 
 const ROLES = ['Customer', 'Staff', 'Manager', 'Admin'];
 const empty = { email: '', full_name: '', phone: '' };
 
 export default function Users() {
   const [users, reload] = useLoad(userApi.list);
-  const [me] = useLoad(function () { return getProfileAPI().then(function (res) { return res.user; }); });
+  const me = useMe();
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('');
   const ed = useEditor(empty);
@@ -38,16 +37,14 @@ export default function Users() {
               <Td>{u.full_name || '-'}</Td>
               <Td>{u.phone || '-'}</Td>
               <Td>
-                {self ? <span className="text-neutral-300">{u.role}</span> : <select
-                  value={u.role || 'Customer'}
-                  onChange={function (e) {
+                {self ? <span className="text-neutral-300">{u.role}</span> : (
+                  <select value={u.role || 'Customer'} className={`${inputClass} w-36`} onChange={function (e) {
                     const next = e.target.value;
                     askRun('เปลี่ยน Role?', `${u.email}: ${u.role || 'Customer'} → ${next}`, function () { return userApi.setRole(u.id, next); }, 'เปลี่ยน Role แล้ว').then(function (ok) { if (ok) reload(); });
-                  }}
-                  className={`${inputClass} w-36`}
-                >
-                  {ROLES.map(function (r) { return <option key={r}>{r}</option>; })}
-                </select>}
+                  }}>
+                    {ROLES.map(function (r) { return <option key={r}>{r}</option>; })}
+                  </select>
+                )}
               </Td>
               <RowActions
                 onEdit={function () { ed.open(u); }}

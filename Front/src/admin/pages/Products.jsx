@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { productApi, brandApi, categoryApi } from '../adminApi';
-import { Badge, PageHeader, FilterBar, FilterSelect, countTabs, Table, Td, RowActions, EditorModal, Field, SearchInput, Combobox, useLoad, useEditor, confirmRun, toastError, inputClass, btnPrimary, btnGhost } from '../ui';
+import { Badge, PageHeader, FilterBar, FilterSelect, countTabs, Table, Td, RowActions, EditorModal, Field, SearchInput, Combobox, Thumb, firstImage, useLoad, useEditor, useFilter, confirmRun, toastError, inputClass, btnPrimary, btnGhost } from '../ui';
 import { useCan } from '../AdminMenuLink';
 
 const FIELDS = [
-  ['name', 'ชื่อสินค้า'], ['model', 'รุ่น'], ['reference_number', 'Reference No.'],
+  ['name', 'ชื่อสินค้า'], ['model', 'รุ่น'], ['reference_number', 'Reference No.'], ['sku', 'SKU'],
   ['price', 'ราคา', 'number'], ['condition', 'สภาพ'], ['year', 'ปี', 'number'],
   ['movement', 'Movement'], ['case_size', 'ขนาดตัวเรือน'], ['case_material', 'วัสดุตัวเรือน'],
   ['warranty', 'การรับประกัน'],
@@ -21,12 +21,14 @@ function shopStatus(p) {
   return p.available_count === 0 ? 'out' : 'on';
 }
 
-function firstImage(p) {
-  const imgs = (p.Product_Images || []).slice().sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0); });
-  return imgs[0] && imgs[0].image_url;
-}
-
 const MAX_IMAGES = 5;
+
+// SKU อัตโนมัติ: 3 ตัวแรกของแบรนด์ + Reference ไม่มีสัญลักษณ์ เช่น ROL-116710BLNR
+function suggestSku(form, brands) {
+  const brand = (brands || []).find(function (b) { return String(b.id) === String(form.brand_id); });
+  const ref = String(form.reference_number || '').replace(/[^A-Za-z0-9]/g, '');
+  return brand && ref ? `${brand.name.replace(/[^A-Za-z]/g, '').slice(0, 3)}-${ref}`.toUpperCase() : '';
+}
 
 function ImagePicker({ images, setImages, existing }) {
   const [link, setLink] = useState('');
@@ -84,26 +86,23 @@ export default function Products({ tabs }) {
   const [products, reload] = useLoad(productApi.list);
   const [brands] = useLoad(brandApi.list);
   const [categories] = useLoad(categoryApi.list);
-  const [filter, setFilter] = useState(noFilter);
+  const [filter, setF, clearFilter] = useFilter(noFilter);
   const [images, setImages] = useState([]);
   const ed = useEditor(empty);
   const can = useCan();
-
-  function setF(key) {
-    return function (v) { setFilter({ ...filter, [key]: v }); };
-  }
 
   function withImages(id) {
     return images.length ? productApi.addImages(id, images) : null;
   }
 
   function submit() {
+    const form = { ...ed.form, sku: ed.form.sku || suggestSku(ed.form, brands) };
     if (ed.isEdit) {
-      const body = { ...ed.form, price: Number(ed.form.price), year: Number(ed.form.year) };
+      const body = { ...form, price: Number(form.price), year: Number(form.year) };
       return ed.save(async function () { await productApi.update(ed.id, body); await withImages(ed.id); }, 'แก้ไขสินค้าแล้ว', reload);
     }
     const fd = new FormData();
-    Object.entries(ed.form).forEach(function ([k, v]) { fd.append(k, v); });
+    Object.entries(form).forEach(function ([k, v]) { fd.append(k, v); });
     return ed.save(async function () {
       const res = await productApi.create(fd);
       await withImages(res.product.id);
@@ -114,17 +113,15 @@ export default function Products({ tabs }) {
     return (!filter.brand || String(p.brand_id) === filter.brand)
       && (!filter.category || String(p.category_id) === filter.category)
       && (!filter.status || shopStatus(p) === filter.status)
-      && `${p.name} ${p.model} ${p.reference_number}`.toLowerCase().includes(filter.search.toLowerCase());
+      && `${p.name} ${p.model} ${p.reference_number} ${p.sku}`.toLowerCase().includes(filter.search.toLowerCase());
   });
 
-  function toOptions(list) {
-    return (list || []).map(function (x) { return [String(x.id), x.name]; });
-  }
+  function toOptions(list) { return (list || []).map(function (x) { return [String(x.id), x.name]; }); }
 
   return (
     <div>
       <PageHeader title="สินค้า">
-        <SearchInput placeholder="ค้นหาชื่อ / รุ่น / Ref" value={filter.search} onChange={setF('search')} />
+        <SearchInput placeholder="ค้นหาชื่อ / รุ่น / Ref / SKU"value={filter.search} onChange={setF('search')} />
         {can('catalogEdit') && <button onClick={function () { setImages([]); ed.open({}); }} className={btnPrimary}>เพิ่มสินค้า</button>}
       </PageHeader>
       {tabs}
@@ -132,7 +129,7 @@ export default function Products({ tabs }) {
       <FilterBar
         tabs={countTabs(products, SHOP_STATUS_TABS, shopStatus)}
         value={filter.status} onChange={setF('status')}
-        onClear={(filter.brand || filter.category) && function () { setFilter({ ...filter, brand: '', category: '' }); }}>
+        onClear={(filter.brand || filter.category) && function () { clearFilter({ search: filter.search, status: filter.status }); }}>
         <FilterSelect value={filter.brand} onChange={setF('brand')} all="ทุกแบรนด์" options={toOptions(brands)} />
         <FilterSelect value={filter.category} onChange={setF('category')} all="ทุกหมวดหมู่" options={toOptions(categories)} />
       </FilterBar>
@@ -141,16 +138,16 @@ export default function Products({ tabs }) {
         headers={['', 'ชื่อ', 'แบรนด์', 'หมวดหมู่', 'ราคา', 'พร้อมขาย', 'หน้าร้าน', '']}
         rows={products && filtered}
         renderRow={function (p) {
-          const img = firstImage(p);
+          const [label, tone] = SHOP_STATUS[shopStatus(p)];
           return (
             <>
-              <Td>{img ? <img src={img} alt="" className="h-12 w-12 rounded-lg object-cover" /> : <div className="h-12 w-12 rounded-lg bg-neutral-800" />}</Td>
+              <Td><Thumb src={firstImage(p)} /></Td>
               <Td><div className="font-medium">{p.name}</div><div className="text-xs text-neutral-300">{p.model} {p.reference_number}</div></Td>
               <Td>{p.brands ? p.brands.name : '-'}</Td>
               <Td>{p.Categories ? p.Categories.name : '-'}</Td>
               <Td>{p.price != null ? Number(p.price).toLocaleString() : '-'}</Td>
               <Td className={p.available_count === 0 ? 'text-neutral-400' : ''}>{p.available_count == null ? '-' : p.available_count}</Td>
-              <Td>{(function () { const [label, tone] = SHOP_STATUS[shopStatus(p)]; return <Badge tone={tone}>{label}</Badge>; })()}</Td>
+              <Td><Badge tone={tone}>{label}</Badge></Td>
               <RowActions
                 onEdit={can('catalogEdit') && function () { setImages([]); ed.open(p); }}
                 onDelete={can('catalogEdit') && function () { confirmRun(p.name, function () { return productApi.remove(p.id); }, 'ลบสินค้าแล้ว').then(reload); }}
@@ -168,7 +165,7 @@ export default function Products({ tabs }) {
             step: key === 'price' ? '0.01' : 1,
             onKeyDown: function (e) { if ('-+eE'.includes(e.key)) e.preventDefault(); },
           };
-          return <Field key={key} label={label}><input type={type || 'text'} required={key === 'name'} {...ed.bind(key)} {...number} /></Field>;
+          return <Field key={key} label={label}><input type={type || 'text'} required={key === 'name'} placeholder={key === 'sku' ? suggestSku(ed.form, brands) : undefined} {...ed.bind(key)} {...number} /></Field>;
         })}
         <Field label="แบรนด์"><Combobox required items={brands} value={ed.form.brand_id} onChange={function (v) { ed.setField('brand_id', v); }} placeholder="ค้นหาแบรนด์" /></Field>
         <Field label="หมวดหมู่"><Combobox required items={categories} value={ed.form.category_id} onChange={function (v) { ed.setField('category_id', v); }} placeholder="ค้นหาหมวดหมู่" /></Field>

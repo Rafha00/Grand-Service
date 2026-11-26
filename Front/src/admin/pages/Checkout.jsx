@@ -1,10 +1,9 @@
 import { useRef, useState } from 'react';
 import { inventoryApi, productApi, saleApi } from '../adminApi';
-import { getProfileAPI } from '../../api/authApi';
 import paymentQr from '../../assets/payment-qr.webp';
 import {
-  PageHeader, FilterBar, FilterSelect, DateFilter, countTabs, Table, Td, SearchInput,
-  useLoad, ask, toastError, searchRows, inputClass, btnPrimary, btnGhost,
+  PageHeader, FilterBar, DateFilter, countTabs, Table, Td, SearchInput, IconInput, UnderlineTabs, Modal, Thumb,
+  useLoad, useMe, byId, firstImage, ask, toastError, searchRows, btnPrimary, btnGhost,
 } from '../ui';
 
 const METHODS = { cash: ['เงินสด', 'fa-money-bill-wave'], transfer: ['QR', 'fa-qrcode'] };
@@ -14,17 +13,8 @@ function baht(n) {
   return `฿${Number(n || 0).toLocaleString('th-TH', { maximumFractionDigits: 2 })}`;
 }
 
-function firstImage(p) {
-  const imgs = ((p && p.Product_Images) || []).slice().sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0); });
-  return imgs[0] && imgs[0].image_url;
-}
-
 function productLabel(p) {
   return p ? [p.brands && p.brands.name, p.name].filter(Boolean).join(' ') : 'สินค้า';
-}
-
-function Thumb({ src }) {
-  return src ? <img src={src} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" /> : <div className="h-11 w-11 shrink-0 rounded-lg bg-neutral-800" />;
 }
 
 // ---------- ใบเสร็จ (พิมพ์ได้: admin.css ซ่อนทุกอย่างยกเว้น .print-area ตอนพิมพ์) ----------
@@ -35,60 +25,58 @@ function Receipt({ sale, staff, onClose }) {
   const row = 'flex justify-between gap-4';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div onClick={function (e) { e.stopPropagation(); }} className="flex max-h-[92vh] w-full max-w-sm flex-col">
-        <div className="print-area min-h-0 overflow-y-auto rounded-2xl bg-white px-7 py-8 text-[13px] text-neutral-900 tabular-nums shadow-2xl">
-          <div className="text-center">
-            <p className="font-serif text-lg font-bold tracking-widest">GRAND SERVICE</p>
-            <p className="text-xs text-neutral-500">ใบเสร็จรับเงิน / ใบกำกับภาษีอย่างย่อ</p>
-          </div>
-
-          <div className="mt-5 space-y-0.5 border-y border-dashed border-neutral-400 py-3 text-xs">
-            <div className={row}><span>เลขที่</span><span>{sale.receipt_no}</span></div>
-            <div className={row}><span>วันที่</span><span>{new Date(sale.created_at).toLocaleString('th-TH')}</span></div>
-            {sale.customer_name && <div className={row}><span>ลูกค้า</span><span className="text-right">{sale.customer_name}</span></div>}
-            {sale.customer_phone && <div className={row}><span>โทร</span><span>{sale.customer_phone}</span></div>}
-            {staff && <div className={row}><span>พนักงาน</span><span className="text-right">{staff}</span></div>}
-          </div>
-
-          <div className="space-y-2 py-3">
-            {items.map(function (it) {
-              return (
-                <div key={it.id}>
-                  <div className={row}><span>{it.product_name}</span><span className="shrink-0">{baht(it.price)}</span></div>
-                  <div className="text-[11px] text-neutral-500">S/N {it.serial_number || '-'}{it.sku ? ` · ${it.sku}` : ''}</div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="space-y-0.5 border-t border-dashed border-neutral-400 pt-3">
-            <div className={row}><span>รวม {items.length} รายการ</span><span>{baht(sale.subtotal)}</span></div>
-            {Number(sale.discount) > 0 && <div className={row}><span>ส่วนลด</span><span>-{baht(sale.discount)}</span></div>}
-            <div className={`${row} pt-1 text-base font-bold`}><span>ยอดสุทธิ</span><span>{baht(sale.total)}</span></div>
-            <div className={`${row} text-[11px] text-neutral-500`}><span>VAT {VAT_RATE}% (รวมในราคา)</span><span>{baht(vat)}</span></div>
-          </div>
-
-          <div className="mt-3 space-y-0.5 border-t border-dashed border-neutral-400 pt-3">
-            <div className={row}><span>ชำระด้วย</span><span>{(METHODS[sale.payment_method] || [sale.payment_method])[0]}</span></div>
-            {sale.payment_method === 'cash' && <div className={row}><span>รับเงิน</span><span>{baht(sale.cash_received)}</span></div>}
-            {sale.payment_method === 'cash' && <div className={row}><span>เงินทอน</span><span>{baht(sale.change_due)}</span></div>}
-          </div>
-
-          <p className="mt-6 text-center text-xs text-neutral-500">ขอบคุณที่ใช้บริการ</p>
+    <Modal onClose={onClose} className="flex max-h-[92vh] w-full max-w-sm flex-col">
+      <div className="print-area min-h-0 overflow-y-auto rounded-2xl bg-white px-7 py-8 text-[13px] text-neutral-900 tabular-nums shadow-2xl">
+        <div className="text-center">
+          <p className="font-serif text-lg font-bold tracking-widest">GRAND SERVICE</p>
+          <p className="text-xs text-neutral-500">ใบเสร็จรับเงิน / ใบกำกับภาษีอย่างย่อ</p>
         </div>
 
-        <div className="no-print mt-4 flex justify-center gap-3">
-          <button type="button" onClick={onClose} className={btnGhost}>ปิด</button>
-          <button type="button" onClick={function () { window.print(); }} className={btnPrimary}><i className="fa-solid fa-print text-xs" />พิมพ์ใบเสร็จ</button>
+        <div className="mt-5 space-y-0.5 border-y border-dashed border-neutral-400 py-3 text-xs">
+          <div className={row}><span>เลขที่</span><span>{sale.receipt_no}</span></div>
+          <div className={row}><span>วันที่</span><span>{new Date(sale.created_at).toLocaleString('th-TH')}</span></div>
+          {sale.customer_name && <div className={row}><span>ลูกค้า</span><span className="text-right">{sale.customer_name}</span></div>}
+          {sale.customer_phone && <div className={row}><span>โทร</span><span>{sale.customer_phone}</span></div>}
+          {staff && <div className={row}><span>พนักงาน</span><span className="text-right">{staff}</span></div>}
         </div>
+
+        <div className="space-y-2 py-3">
+          {items.map(function (it) {
+            return (
+              <div key={it.id}>
+                <div className={row}><span>{it.product_name}</span><span className="shrink-0">{baht(it.price)}</span></div>
+                <div className="text-[11px] text-neutral-500">S/N {it.serial_number || '-'}{it.sku ? ` · ${it.sku}` : ''}</div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="space-y-0.5 border-t border-dashed border-neutral-400 pt-3">
+          <div className={row}><span>รวม {items.length} รายการ</span><span>{baht(sale.subtotal)}</span></div>
+          {Number(sale.discount) > 0 && <div className={row}><span>ส่วนลด</span><span>-{baht(sale.discount)}</span></div>}
+          <div className={`${row} pt-1 text-base font-bold`}><span>ยอดสุทธิ</span><span>{baht(sale.total)}</span></div>
+          <div className={`${row} text-[11px] text-neutral-500`}><span>VAT {VAT_RATE}% (รวมในราคา)</span><span>{baht(vat)}</span></div>
+        </div>
+
+        <div className="mt-3 space-y-0.5 border-t border-dashed border-neutral-400 pt-3">
+          <div className={row}><span>ชำระด้วย</span><span>{(METHODS[sale.payment_method] || [sale.payment_method])[0]}</span></div>
+          {sale.payment_method === 'cash' && <div className={row}><span>รับเงิน</span><span>{baht(sale.cash_received)}</span></div>}
+          {sale.payment_method === 'cash' && <div className={row}><span>เงินทอน</span><span>{baht(sale.change_due)}</span></div>}
+        </div>
+
+        <p className="mt-6 text-center text-xs text-neutral-500">ขอบคุณที่ใช้บริการ</p>
       </div>
-    </div>
+
+      <div className="no-print mt-4 flex justify-center gap-3">
+        <button type="button" onClick={onClose} className={btnGhost}>ปิด</button>
+        <button type="button" onClick={function () { window.print(); }} className={btnPrimary}><i className="fa-solid fa-print text-xs" />พิมพ์ใบเสร็จ</button>
+      </div>
+    </Modal>
   );
 }
 
 // ---------- คิดเงินหน้าเคาน์เตอร์ (เลือก/สแกนนาฬิกา → บิล → พิมพ์รับเงิน → Enter รับชำระ) ----------
-const DIVIDER = 'bg-white/[0.1]';
+function Divider() { return <div className="my-5 h-px bg-white/10" />; }
 
 function PointOfSale({ staff, onReceipt }) {
   const [items, reloadItems] = useLoad(inventoryApi.list);
@@ -103,10 +91,8 @@ function PointOfSale({ staff, onReceipt }) {
   const [paying, setPaying] = useState(false);
   const scanRef = useRef(null);
 
-  const productById = {};
-  (products || []).forEach(function (p) { productById[p.id] = p; });
-  const unitById = {};
-  (items || []).forEach(function (u) { unitById[u.id] = u; });
+  const productById = byId(products);
+  const unitById = byId(items);
   const priceOf = function (u) { return Number((productById[u.product_id] || {}).price || 0); };
   const free = (items || []).filter(function (u) { return u.status === 'available' && !cart.includes(u.id); });
   const keyword = code.trim().toLowerCase();
@@ -116,7 +102,7 @@ function PointOfSale({ staff, onReceipt }) {
   free.forEach(function (u) {
     const p = productById[u.product_id];
     if (!p) return;
-    const text = `${productLabel(p)} ${p.model} ${p.reference_number} ${u.serial_number} ${u.sku}`.toLowerCase();
+    const text = `${productLabel(p)} ${p.model} ${p.reference_number} ${u.serial_number} ${p.sku}`.toLowerCase();
     if (keyword && !text.includes(keyword)) return;
     if (!groups[u.product_id]) groups[u.product_id] = { product: p, units: [] };
     groups[u.product_id].units.push(u);
@@ -147,7 +133,7 @@ function PointOfSale({ staff, onReceipt }) {
     const found = free.find(function (u) { return String(u.serial_number || '').toLowerCase() === keyword; })
       || free.find(function (u) {
         const p = productById[u.product_id] || {};
-        return String(u.sku || '').toLowerCase() === keyword || String(p.reference_number || '').toLowerCase() === keyword;
+        return String(p.sku || '').toLowerCase() === keyword || String(p.reference_number || '').toLowerCase() === keyword;
       })
       || (cards[0] && cards[0].units[0]);
     if (found) add(found);
@@ -211,7 +197,7 @@ function PointOfSale({ staff, onReceipt }) {
               const inBill = cartUnits.filter(function (u) { return String(u.product_id) === String(p.id); }).length;
               return (
                 <button key={p.id} type="button" onClick={function () { add(g.units[0]); }}
-                  className={`group flex cursor-pointer flex-col overflow-hidden rounded-2xl border bg-[#141416] text-left transition hover:-translate-y-0.5 hover:border-white/50 ${inBill ? 'border-white/60' : 'border-white/[0.12]'}`}>
+                  className={`group flex cursor-pointer flex-col overflow-hidden rounded-2xl border bg-[#141416] text-left transition hover:-translate-y-0.5 hover:border-white/50 ${inBill ? 'border-white/60' : 'border-white/12'}`}>
                   <div className="relative aspect-square w-full overflow-hidden bg-neutral-900">
                     {img ? <img src={img} alt="" loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
                       : <div className="flex h-full items-center justify-center text-neutral-700"><i className="fa-solid fa-clock text-3xl" /></div>}
@@ -233,10 +219,10 @@ function PointOfSale({ staff, onReceipt }) {
       </div>
 
       {/* ---------- ขวา: บิล + ยอด + รับเงิน ---------- */}
-      <div className="rounded-2xl border border-white/[0.12] bg-[#141416] p-6 xl:sticky xl:top-6">
+      <div className="rounded-2xl border border-white/12 bg-[#141416] p-6 xl:sticky xl:top-6">
         <div className="flex items-center justify-between">
           <p className="text-sm text-neutral-400">บิล{cartUnits.length > 0 && ` · ${cartUnits.length} รายการ`}</p>
-          {cartUnits.length > 0 && <span role="button" tabIndex={0} onClick={reset} onKeyDown={function (e) { if (e.key === 'Enter') reset(); }} className="cursor-pointer text-xs text-neutral-500 hover:text-red-300">ยกเลิกบิล</span>}
+          {cartUnits.length > 0 && <button type="button" onClick={reset} className="cursor-pointer text-xs text-neutral-500 hover:text-red-300">ยกเลิกบิล</button>}
         </div>
 
         {cartUnits.length === 0 ? (
@@ -246,8 +232,8 @@ function PointOfSale({ staff, onReceipt }) {
             {cartUnits.map(function (u) {
               const p = productById[u.product_id] || u.Products || {};
               return (
-                <li key={u.id} className={`group flex items-center gap-3 rounded-xl p-2 ${u.id === last ? 'bg-white/[0.05]' : ''}`}>
-                  <Thumb src={firstImage(p)} />
+                <li key={u.id} className={`group flex items-center gap-3 rounded-xl p-2 ${u.id === last ? 'bg-white/5' : ''}`}>
+                  <Thumb src={firstImage(p)} className="h-11 w-11" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm text-white">{productLabel(p)}</p>
                     <p className="truncate text-[11px] text-neutral-500">S/N {u.serial_number || '-'}</p>
@@ -261,7 +247,7 @@ function PointOfSale({ staff, onReceipt }) {
           </ul>
         )}
 
-        <div className={`my-5 h-px ${DIVIDER}`} />
+        <Divider />
 
         <div className="flex items-end justify-between">
           <p className="text-sm text-neutral-400">ยอดชำระ</p>
@@ -277,15 +263,14 @@ function PointOfSale({ staff, onReceipt }) {
           <div className="flex justify-between"><span>รวม VAT {VAT_RATE}%</span><span className="tabular-nums">{baht(vat)}</span></div>
         </div>
 
-        <div className={`my-5 h-px ${DIVIDER}`} />
+        <Divider />
 
         {/* วิธีชำระ: ตัวหนังสือเรียบ ๆ */}
         <div className="flex gap-6 text-sm">
           {Object.entries(METHODS).map(function ([k, [text]]) {
             return (
-              <span key={k} role="radio" aria-checked={method === k} tabIndex={0}
-                onClick={function () { setMethod(k); }} onKeyDown={function (e) { if (e.key === 'Enter' || e.key === ' ') setMethod(k); }}
-                className={`cursor-pointer border-b pb-1 transition ${method === k ? 'border-white text-white' : 'border-transparent text-neutral-500 hover:text-neutral-200'}`}>{text}</span>
+              <button key={k} type="button" aria-pressed={method === k} onClick={function () { setMethod(k); }}
+                className={`cursor-pointer border-b pb-1 transition ${method === k ? 'border-white text-white' : 'border-transparent text-neutral-500 hover:text-neutral-200'}`}>{text}</button>
             );
           })}
         </div>
@@ -309,21 +294,15 @@ function PointOfSale({ staff, onReceipt }) {
           </div>
         )}
 
-        <div className={`my-5 h-px ${DIVIDER}`} />
+        <Divider />
 
         {/* ข้อมูลลูกค้า (ไม่กรอกก็ขายได้) */}
         <p className="mb-2 text-xs text-neutral-400">ลูกค้า</p>
         <div className="space-y-2">
-          <div className="relative">
-            <i className="fa-regular fa-user pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-xs text-neutral-500" />
-            <input value={customer.name} placeholder="ชื่อ-นามสกุล" autoComplete="off"
-              onChange={function (e) { setCustomer({ ...customer, name: e.target.value }); }} className={`${inputClass} pl-10`} />
-          </div>
-          <div className="relative">
-            <i className="fa-solid fa-phone pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-xs text-neutral-500" />
-            <input type="tel" inputMode="tel" value={customer.phone} placeholder="เบอร์โทร" autoComplete="off" maxLength={15}
-              onChange={function (e) { setCustomer({ ...customer, phone: e.target.value.replace(/[^0-9+\-\s]/g, '') }); }} className={`${inputClass} pl-10`} />
-          </div>
+          <IconInput icon="fa-regular fa-user" value={customer.name} placeholder="ชื่อ-นามสกุล" autoComplete="off"
+            onChange={function (e) { setCustomer({ ...customer, name: e.target.value }); }} />
+          <IconInput icon="fa-solid fa-phone" type="tel" inputMode="tel" value={customer.phone} placeholder="เบอร์โทร" autoComplete="off" maxLength={15}
+            onChange={function (e) { setCustomer({ ...customer, phone: e.target.value.replace(/[^0-9+\-\s]/g, '') }); }} />
         </div>
 
         <button type="button" disabled={paying || !canPay} onClick={pay}
@@ -387,22 +366,13 @@ const TABS = { pos: 'คิดเงิน', history: 'ประวัติก�
 export default function Checkout() {
   const [tab, setTab] = useState('pos');
   const [receipt, setReceipt] = useState(null);
-  const [me] = useLoad(function () { return getProfileAPI().then(function (res) { return res.user; }); });
+  const me = useMe();
   const staff = me ? me.name || me.full_name || me.email : '';
 
   return (
     <div>
       <PageHeader title="ชำระเงิน" />
-      <div className="mb-6 flex gap-8 border-b border-white/[0.12]">
-        {Object.entries(TABS).map(function ([key, label]) {
-          return (
-            <button key={key} type="button" onClick={function () { setTab(key); }}
-              className={`-mb-px cursor-pointer border-b pb-3 text-sm transition ${key === tab ? 'border-white text-white' : 'border-transparent text-neutral-300 hover:text-white'}`}>
-              {label}
-            </button>
-          );
-        })}
-      </div>
+      <UnderlineTabs tabs={TABS} value={tab} onChange={setTab} />
 
       {tab === 'pos' ? <PointOfSale staff={staff} onReceipt={setReceipt} /> : <SalesHistory onReceipt={setReceipt} />}
       <Receipt sale={receipt} staff={tab === 'pos' ? staff : ''} onClose={function () { setReceipt(null); }} />

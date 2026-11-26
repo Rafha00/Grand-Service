@@ -1,19 +1,14 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { bookingApi, productApi, userApi, locationApi } from '../adminApi';
-import { PageHeader, FilterBar, DateFilter, countTabs, Table, Td, RowActions, EditorModal, Field, SearchInput, FilterSelect, Combobox, uniqueOptions, searchRows, useLoad, useEditor, askRun, confirmRun, btnPrimary } from '../ui';
+import {
+  PageHeader, FilterBar, DateFilter, countTabs, Table, Td, RowActions, EditorModal, Field, SearchInput, FilterSelect, Combobox, StatusSelect,
+  BOOKING_STATUS, labelsOf, uniqueOptions, searchRows, useLoad, useEditor, useFilter, askRun, confirmRun, btnPrimary,
+} from '../ui';
 import { useCan } from '../AdminMenuLink';
 
 const HEADERS = ['#', 'วันที่', 'เวลา', 'สินค้า', 'สาขา', 'ลูกค้า', 'หมายเหตุ', 'สถานะ', ''];
-
-const STATUSES = { pending: 'รอยืนยัน', confirmed: 'ยืนยันแล้ว', completed: 'เสร็จสิ้น', cancelled: 'ยกเลิก' };
-// ปุ่มสถานะแบบเม็ดยา สีขอบ/ตัวหนังสือตามสถานะ (แบบเดียวกับหน้าสต็อก)
-const STATUS_STYLE = {
-  pending: 'border-amber-300/40 text-amber-200',
-  confirmed: 'border-emerald-400/40 text-emerald-300',
-  completed: 'border-white/20 text-neutral-300',
-  cancelled: 'border-red-400/40 text-red-300',
-};
+const STATUSES = labelsOf(BOOKING_STATUS);
 const noFilter = { status: '', date: '', location: '' };
 const empty = { product_id: '', customer_id: '', booking_date: '', booking_time: '', location_name: '', note: '' };
 
@@ -21,10 +16,6 @@ const empty = { product_id: '', customer_id: '', booking_date: '', booking_time:
 function noteOf(b) {
   const note = (b.note || '').trim();
   return note.startsWith('สาขา:') && note.slice(5).trim() === (b.location_name || '').trim() ? '' : note;
-}
-
-function statusOptions() {
-  return Object.entries(STATUSES).map(function ([value, label]) { return <option key={value} value={value}>{label}</option>; });
 }
 
 export default function Bookings() {
@@ -35,7 +26,7 @@ export default function Bookings() {
   // รายชื่อผู้ใช้ดูได้เฉพาะ Admin, role อื่นใช้รายการว่าง (ช่องลูกค้าจะเหลือแค่ guest)
   const [users] = useLoad(can('users') ? userApi.list : function () { return Promise.resolve([]); });
   const [params] = useSearchParams();
-  const [filter, setFilter] = useState({ ...noFilter, status: STATUSES[params.get('status')] ? params.get('status') : '' });
+  const [filter, setF, clearFilter] = useFilter(noFilter, { status: STATUSES[params.get('status')] ? params.get('status') : '' });
   const [search, setSearch] = useState('');
   // เปิดแก้ไข: แปลงข้อมูลการจองเป็นค่าในฟอร์ม (inventory_id ของการจองเก็บ id สินค้า)
   const ed = useEditor(empty, function (b) {
@@ -51,7 +42,7 @@ export default function Bookings() {
     const user = (users || []).find(function (u) { return u.id === b.customer_id; });
     return user ? (user.full_name || user.email) : (b.customer_id || '');
   };
-  const tabs = countTabs(all, Object.entries(STATUSES), function (b) { return b.status || 'pending'; });
+  const tabs = countTabs(all, BOOKING_STATUS, function (b) { return b.status || 'pending'; });
   // ตัวเลือกสาขา: จากตาราง locations + ชื่อเก่าที่ยังค้างอยู่ในการจอง
   const locationOptions = uniqueOptions((locations || []).concat(all.map(function (b) { return { name: b.location_name }; })),
     function (l) { return l.name; }, function (l) { return l.name; });
@@ -79,16 +70,9 @@ export default function Bookings() {
         <Td>{nameOf(b) || '-'}</Td>
         <Td className="max-w-48 truncate">{noteOf(b) || '-'}</Td>
         <Td>
-          <select
-            value={b.status || 'pending'}
-            onChange={function (e) {
-              const next = e.target.value;
-              askRun('เปลี่ยนสถานะการจอง?', `${STATUSES[b.status] || b.status || '-'} → ${STATUSES[next]}`, function () { return bookingApi.setStatus(b.id, next); }, 'อัปเดตสถานะแล้ว').then(function (ok) { if (ok) reload(); });
-            }}
-            className={`cursor-pointer rounded-full border bg-transparent px-3 py-1.5 text-xs focus:outline-none [&>option]:bg-[#141416] [&>option]:text-neutral-200 ${STATUS_STYLE[b.status || 'pending'] || STATUS_STYLE.completed}`}
-          >
-            {statusOptions()}
-          </select>
+          <StatusSelect statuses={BOOKING_STATUS} value={b.status || 'pending'} onChange={function (next) {
+            askRun('เปลี่ยนสถานะการจอง?', `${STATUSES[b.status] || b.status || '-'} → ${STATUSES[next]}`, function () { return bookingApi.setStatus(b.id, next); }, 'อัปเดตสถานะแล้ว').then(function (ok) { if (ok) reload(); });
+          }} />
         </Td>
         <RowActions
           onEdit={function () { ed.open(b); }}
@@ -110,8 +94,7 @@ export default function Bookings() {
       customer_id: f.customer_id || 'guest',
       note: f.note,
     };
-    if (ed.isEdit) return ed.save(function () { return bookingApi.update(ed.id, body); }, 'แก้ไขการจองแล้ว', reload);
-    ed.save(function () { return bookingApi.create(body); }, 'เพิ่มการจองแล้ว', reload);
+    ed.submitTo(bookingApi, body, ed.isEdit ? 'แก้ไขการจองแล้ว' : 'เพิ่มการจองแล้ว', reload);
   }
 
   return (
@@ -121,10 +104,9 @@ export default function Bookings() {
         <button onClick={function () { ed.open({}); }} className={btnPrimary}>+ เพิ่มการจอง</button>
       </PageHeader>
 
-      <FilterBar tabs={tabs} value={filter.status} onChange={function (v) { setFilter({ ...filter, status: v }); }}
-        onClear={filtering && function () { setFilter({ ...noFilter, status: filter.status }); }}>
-        <DateFilter value={filter.date} onChange={function (v) { setFilter({ ...filter, date: v }); }} />
-        <FilterSelect value={filter.location} onChange={function (v) { setFilter({ ...filter, location: v }); }} all="ทุกสาขา" options={locationOptions} />
+      <FilterBar tabs={tabs} value={filter.status} onChange={setF('status')} onClear={filtering && function () { clearFilter({ status: filter.status }); }}>
+        <DateFilter value={filter.date} onChange={setF('date')} />
+        <FilterSelect value={filter.location} onChange={setF('location')} all="ทุกสาขา" options={locationOptions} />
       </FilterBar>
 
       <Table headers={HEADERS} rows={rows} renderRow={renderRow} />

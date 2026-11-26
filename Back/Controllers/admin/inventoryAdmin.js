@@ -3,8 +3,9 @@ import { inventoryDb as supabase } from '../../Config/db.js';
 
 export const deleteInventory = async (req, res) => {
   try {
-    const { error } = await supabase.from('Inventory').delete().eq('id', req.params.id);
+    const { data, error } = await supabase.from('Inventory').delete().eq('id', req.params.id).neq('status', 'sold').select('id');
     if (error) throw error;
+    if (!data.length) return res.status(409).json({ message: 'เรือนนี้ขายแล้ว ลบไม่ได้' });
     return res.status(200).json({ message: 'ลบรายการสต็อกเรียบร้อย' });
   } catch (err) {
     return res.status(500).json({ error: err.message });

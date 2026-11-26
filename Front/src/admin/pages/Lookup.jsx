@@ -29,8 +29,7 @@ export default function Lookup({ kind, tabs }) {
       body.append('description', ed.form.description);
       if (file) body.append('logo_url', file);
     }
-    const action = ed.isEdit ? function () { return api.update(ed.id, body); } : function () { return api.create(body); };
-    ed.save(action, `บันทึก${label}แล้ว`, reload);
+    ed.submitTo(api, body, `บันทึก${label}แล้ว`, reload);
   }
 
   return (

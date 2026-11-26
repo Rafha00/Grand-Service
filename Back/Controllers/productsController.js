@@ -142,6 +142,7 @@ export const UpdateProducts = async (req ,res) => {
                     name : updateData.name,
                     model :updateData.model,
                     reference_number : updateData.reference_number,
+                    sku : String(updateData.sku ?? '').trim().toUpperCase() || null,
                     price : updateData.price,
                     condition : updateData.condition,
                     year : updateData.year,
@@ -159,6 +160,7 @@ export const UpdateProducts = async (req ,res) => {
                     
 
                     if (error) {
+                        if (error.code === '23505') return res.status(409).json({ message: 'SKU ซ้ำกับสินค้าอื่น' })
                         return res.status(400).json({error:error.message})
                     } return res.status(200).json(data)
 

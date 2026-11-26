@@ -13,12 +13,7 @@ export default function Locations() {
   const can = useCan();
   const edit = can('locationEdit');
 
-  function submit() {
-    const action = ed.isEdit
-      ? function () { return locationApi.update(ed.id, ed.form); }
-      : function () { return locationApi.create(ed.form); };
-    ed.save(action, 'บันทึกสาขาแล้ว', reload);
-  }
+  function submit() { ed.submitTo(locationApi, ed.form, 'บันทึกสาขาแล้ว', reload); }
 
   return (
     <div>

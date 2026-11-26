@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import Swal from 'sweetalert2';
 import { errorMessage } from './adminApi';
+import { getProfileAPI } from '../api/authApi';
 
 const swalTheme = {
   background: '#141416',
@@ -60,6 +61,33 @@ export function useLoad(fetcher) {
   return [data, reload];
 }
 
+function loadMe() { return getProfileAPI().then(function (res) { return res.user; }); }
+// ผู้ใช้ที่ login อยู่ (null ระหว่างโหลด)
+export function useMe() { return useLoad(loadMe)[0]; }
+
+// ตัวกรองหลายช่อง: [ค่า, set('ช่อง') → ฟังก์ชันรับค่าใหม่, clear(ช่องที่เก็บไว้)]
+export function useFilter(empty, initial) {
+  const [filter, setFilter] = useState({ ...empty, ...initial });
+  const set = function (key) { return function (v) { setFilter(function (f) { return { ...f, [key]: v }; }); }; };
+  const clear = function (keep) { setFilter({ ...empty, ...keep }); };
+  return [filter, set, clear];
+}
+
+// { [id]: item }
+export function byId(list) {
+  return Object.fromEntries((list || []).map(function (x) { return [x.id, x]; }));
+}
+
+// รูปแรกของสินค้า (เรียงตาม sort_order)
+export function firstImage(p) {
+  const imgs = ((p && p.Product_Images) || []).slice().sort(function (a, b) { return (a.sort_order || 0) - (b.sort_order || 0); });
+  return imgs[0] && imgs[0].image_url;
+}
+
+export function Thumb({ src, className = 'h-12 w-12' }) {
+  return src ? <img src={src} alt="" className={`${className} shrink-0 rounded-lg object-cover`} /> : <div className={`${className} shrink-0 rounded-lg bg-neutral-800`} />;
+}
+
 export function useEditor(empty, toForm) {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(empty);
@@ -86,8 +114,14 @@ export function useEditor(empty, toForm) {
     reload();
   }
 
+  // บันทึกผ่าน api มาตรฐาน: แก้ไข = api.update(id, body), เพิ่ม = api.create(body)
+  function submitTo(api, body, successText, reload) {
+    const isEdit = !!(editing && editing.id);
+    return save(function () { return isEdit ? api.update(editing.id, body) : api.create(body); }, successText, reload);
+  }
+
   return {
-    form, setField, open, save, saving,
+    form, setField, open, save, submitTo, saving,
     isOpen: !!editing,
     isEdit: !!(editing && editing.id),
     id: editing && editing.id,
@@ -102,8 +136,7 @@ export function searchRows(rows, keyword, textOf) {
   return (rows || []).filter(function (r) { return textOf(r).toLowerCase().includes(keyword.toLowerCase()); });
 }
 
-export const GOLD = 'text-white';
-export const card = 'rounded-2xl border border-white/[0.12] bg-[#141416]';
+export const card = 'rounded-2xl border border-white/12 bg-[#141416]';
 export const inputClass =
   'w-full rounded-xl border border-white/15 bg-black/30 px-4 py-2.5 text-sm text-neutral-100 placeholder-neutral-400 focus:border-white/50 focus:outline-none transition [&>option]:bg-[#141416]';
 export const btnPrimary =
@@ -115,9 +148,7 @@ const iconBtn = 'inline-flex h-9 w-9 items-center justify-center rounded-full te
 export function PageHeader({ title, children }) {
   return (
     <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="text-3xl font-light tracking-tight text-white">{title}</h1>
-      </div>
+      <h1 className="text-3xl font-light tracking-tight text-white">{title}</h1>
       <div className="flex flex-wrap items-center gap-3">{children}</div>
     </div>
   );
@@ -163,22 +194,82 @@ export function countTabs(list, options, keyOf) {
   }));
 }
 
-export function SearchInput({ value, onChange, placeholder, className = 'w-60' }) {
+// ช่องกรอกที่มีไอคอนด้านซ้าย (props ที่เหลือส่งให้ <input>)
+export function IconInput({ icon, className = '', ...props }) {
   return (
     <div className={`relative ${className}`}>
-      <i className="fa-solid fa-magnifying-glass pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-xs text-neutral-400" />
-      <input placeholder={placeholder} value={value} onChange={function (e) { onChange(e.target.value); }} className={`${inputClass} pl-10`} />
+      <i className={`${icon} pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-xs text-neutral-400`} />
+      <input {...props} className={`${inputClass} pl-10`} />
     </div>
   );
 }
 
-const TONES = { on: 'bg-emerald-400', off: 'bg-neutral-500', warn: 'bg-amber-300', bad: 'bg-red-400' };
+export function SearchInput({ value, onChange, placeholder, className = 'w-60' }) {
+  return <IconInput icon="fa-solid fa-magnifying-glass" className={className} placeholder={placeholder} value={value} onChange={function (e) { onChange(e.target.value); }} />;
+}
+
+// สีตามความหมาย: dot = จุดสี/แถบ, pill = ขอบ+ตัวหนังสือของปุ่มสถานะ
+export const TONES = {
+  on: { dot: 'bg-emerald-400', pill: 'border-emerald-400/40 text-emerald-300' },
+  warn: { dot: 'bg-amber-300', pill: 'border-amber-300/40 text-amber-200' },
+  off: { dot: 'bg-neutral-500', pill: 'border-white/20 text-neutral-300' },
+  bad: { dot: 'bg-red-400', pill: 'border-red-400/40 text-red-300' },
+};
+
+// สถานะที่ใช้หลายหน้า: [ค่า, ชื่อ, tone]
+export const STOCK_STATUS = [['available', 'พร้อมขาย', 'on'], ['reserved', 'จองแล้ว', 'warn'], ['sold', 'ขายแล้ว', 'off']];
+export const BOOKING_STATUS = [['pending', 'รอยืนยัน', 'warn'], ['confirmed', 'ยืนยันแล้ว', 'on'], ['completed', 'เสร็จสิ้น', 'off'], ['cancelled', 'ยกเลิก', 'bad']];
+// ประวัติการแก้ไข (หน้าประวัติ + ภาพรวม): การกระทำ [ชื่อ, tone] และส่วนของระบบ
+export const ACTIONS = { CREATE: ['เพิ่ม', 'on'], UPDATE: ['แก้ไข', 'off'], STATUS: ['เปลี่ยนสถานะ', 'off'], ROLE: ['เปลี่ยน Role', 'off'], IMAGES: ['เพิ่มรูป', 'on'], DELETE: ['ลบ', 'bad'] };
+export const ENTITIES = { products: 'สินค้า', brands: 'แบรนด์', categories: 'หมวดหมู่', inventory: 'สต็อก', bookings: 'การจอง', users: 'ผู้ใช้', locations: 'สาขา', sales: 'การขาย' };
+export function labelsOf(statuses) { return Object.fromEntries(statuses.map(function ([key, label]) { return [key, label]; })); }
+
 export function Badge({ tone = 'off', children }) {
   return (
     <span className="inline-flex items-center gap-2 text-sm text-neutral-200">
-      <span className={`h-1.5 w-1.5 rounded-full ${TONES[tone]}`} />{children}
+      <span className={`h-1.5 w-1.5 rounded-full ${TONES[tone].dot}`} />{children}
     </span>
   );
+}
+
+// ปุ่มเปลี่ยนสถานะแบบเม็ดยา สีตามสถานะ
+export function StatusSelect({ statuses, value, onChange, disabled }) {
+  const tone = (statuses.find(function ([key]) { return key === value; }) || [])[2] || 'off';
+  return (
+    <select value={value} disabled={disabled} onChange={function (e) { onChange(e.target.value); }}
+      className={`rounded-full border bg-transparent px-3 py-1.5 text-xs focus:outline-none [&>option]:bg-[#141416] [&>option]:text-neutral-200 ${disabled ? '' : 'cursor-pointer'} ${TONES[tone].pill}`}>
+      {statuses.map(function ([key, label]) { return <option key={key} value={key}>{label}</option>; })}
+    </select>
+  );
+}
+
+// แท็บแบบขีดเส้นใต้ { ค่า: ชื่อ }
+export function UnderlineTabs({ tabs, value, onChange }) {
+  return (
+    <div className="mb-6 flex gap-8 border-b border-white/12">
+      {Object.entries(tabs).map(function ([key, label]) {
+        return (
+          <button key={key} type="button" onClick={function () { onChange(key); }}
+            className={`-mb-px cursor-pointer border-b pb-3 text-sm transition ${key === value ? 'border-white text-white' : 'border-transparent text-neutral-300 hover:text-white'}`}>
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// หน้าต่างลอยกลางจอ: กดพื้นหลังเพื่อปิด
+export function Modal({ onClose, className, children }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={onClose}>
+      <div onClick={function (e) { e.stopPropagation(); }} className={className}>{children}</div>
+    </div>
+  );
+}
+
+export function CloseButton({ onClick }) {
+  return <button type="button" onClick={onClick} aria-label="ปิด" className={`${iconBtn} hover:bg-white/5 hover:text-white`}><i className="fa-solid fa-xmark" /></button>;
 }
 
 const PAGE_SIZE = 5;
@@ -222,7 +313,8 @@ export function Pagination({ page, total, onChange }) {
   );
 }
 
-export function Table({ headers, rows, renderRow, pageSize = PAGE_SIZE }) {
+// renderDetail (ไม่บังคับ): คืนเนื้อหาแถวย่อยใต้แถวนั้น เช่น รายการเรือนของรุ่นที่กดเปิด
+export function Table({ headers, rows, renderRow, renderDetail, pageSize = PAGE_SIZE }) {
   const [page, setPage] = useState(1);
   const count = rows ? rows.length : 0;
   const totalPages = Math.max(1, Math.ceil(count / pageSize));
@@ -236,11 +328,19 @@ export function Table({ headers, rows, renderRow, pageSize = PAGE_SIZE }) {
     <div>
       <div className={`${card} overflow-x-auto`}>
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-white/[0.12] text-xs text-neutral-300">
+          <thead className="border-b border-white/12 text-xs text-neutral-300">
             <tr>{headers.map(function (h, i) { return <th key={i} className="px-5 py-4 font-normal">{h}</th>; })}</tr>
           </thead>
-          <tbody className="divide-y divide-white/[0.1] text-neutral-200">
-            {shown.map(function (r) { return <tr key={r.id} className="transition hover:bg-white/[0.02]">{renderRow(r)}</tr>; })}
+          <tbody className="divide-y divide-white/10 text-neutral-200">
+            {shown.map(function (r) {
+              const detail = renderDetail && renderDetail(r);
+              return (
+                <Fragment key={r.id}>
+                  <tr className="transition hover:bg-white/2">{renderRow(r)}</tr>
+                  {detail && <tr><td colSpan={headers.length} className="bg-black/20 p-0">{detail}</td></tr>}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
         {(!rows || rows.length === 0) && (
@@ -275,25 +375,19 @@ export function RowActions({ onAdd, onEdit, onDelete }) {
 export function EditorModal({ ed, title, onSubmit, children, className = 'space-y-5', width = 'max-w-lg' }) {
   if (!ed.isOpen) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={ed.close}>
-      <form
-        onSubmit={function (e) { e.preventDefault(); onSubmit(); }}
-        onClick={function (e) { e.stopPropagation(); }}
-        className={`${card} flex max-h-[90vh] w-full ${width} flex-col overflow-hidden shadow-2xl`}
-      >
-        <div className="flex items-start justify-between border-b border-white/[0.1] px-8 pt-7 pb-5">
-          <div>
-            <h2 className="text-2xl font-light tracking-tight text-white">{ed.isEdit ? 'แก้ไข' : 'เพิ่ม'}{title}</h2>
-          </div>
-          <button type="button" onClick={ed.close} aria-label="ปิด" className={`${iconBtn} hover:bg-white/5 hover:text-white`}><i className="fa-solid fa-xmark" /></button>
+    <Modal onClose={ed.close} className={`${card} flex max-h-[90vh] w-full ${width} flex-col overflow-hidden shadow-2xl`}>
+      <form onSubmit={function (e) { e.preventDefault(); onSubmit(); }} className="flex min-h-0 flex-1 flex-col">
+        <div className="flex items-start justify-between border-b border-white/10 px-8 pt-7 pb-5">
+          <h2 className="text-2xl font-light tracking-tight text-white">{ed.isEdit ? 'แก้ไข' : 'เพิ่ม'}{title}</h2>
+          <CloseButton onClick={ed.close} />
         </div>
         <div className={`min-h-0 flex-1 overflow-y-auto px-8 py-6 ${className}`}>{children}</div>
-        <div className="flex justify-end gap-3 border-t border-white/[0.1] px-8 py-4">
+        <div className="flex justify-end gap-3 border-t border-white/10 px-8 py-4">
           <button type="button" onClick={ed.close} className={btnGhost}>ยกเลิก</button>
           <button type="submit" disabled={ed.saving} className={btnPrimary}>{ed.saving ? 'กำลังบันทึก...' : 'บันทึก'}</button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }
 
@@ -350,12 +444,13 @@ export function Combobox({ value, onChange, items, placeholder = 'ค้นห�
       <i className={`fa-solid ${open ? 'fa-magnifying-glass' : 'fa-chevron-down'} pointer-events-none absolute top-1/2 right-4 -translate-y-1/2 text-[10px] text-neutral-400`} />
       <input tabIndex={-1} required={required} value={value || ''} onChange={function () {}} className="pointer-events-none absolute bottom-0 left-4 h-px w-px opacity-0" />
       {open && (
-        <ul className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-white/15 bg-[#1a1a1d] py-1 shadow-xl">
+        <ul className="absolute z-10 mt-1 max-h-72 w-full overflow-y-auto rounded-xl border border-white/15 bg-[#1a1a1d] py-1 shadow-xl">
           {matches.length === 0 && <li className="px-4 py-2 text-sm text-neutral-400">ไม่พบ</li>}
           {matches.map(function (x) {
             return (
               <li key={x.id} onMouseDown={function (e) { e.preventDefault(); pick(x); }}
-                className={`cursor-pointer px-4 py-2 text-sm hover:bg-white/5 ${String(x.id) === String(value) ? 'text-white' : 'text-neutral-200'}`}>
+                className={`flex cursor-pointer items-center gap-3 px-4 py-2 text-sm hover:bg-white/5 ${String(x.id) === String(value) ? 'text-white' : 'text-neutral-200'}`}>
+                {'image' in x && <Thumb src={x.image} className="h-10 w-10" />}
                 {x.name}
               </li>
             );

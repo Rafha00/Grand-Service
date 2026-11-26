@@ -55,7 +55,7 @@ export const createSale = async (req, res) => {
       return {
         inventory_id: String(u.id), product_id: u.product_id != null ? String(u.product_id) : null,
         product_name: [p.brands && p.brands.name, p.name].filter(Boolean).join(' ') || 'สินค้า',
-        sku: u.sku || null, serial_number: u.serial_number || null, price: money(p.price || 0),
+        sku: p.sku || null, serial_number: u.serial_number || null, price: money(p.price || 0),
       };
     });
     const subtotal = money(lines.reduce((sum, l) => sum + l.price, 0));
@@ -122,11 +122,45 @@ export const getSales = async (req, res) => {
 };
 
 // ---------- internal API ----------
-// ยอดขายวันนี้ ให้หน้าภาพรวม (Admin Service)
+// ยอดขายให้หน้าภาพรวม (Admin Service): วันนี้, รายวัน 7 วัน, ตามแบรนด์ 7 วัน (วันตามเวลาไทย)
+const DAYS = 7;
+const TOP_BRANDS = 4;
+const bkkDay = (d) => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
+
 export const internalSalesStats = async (req, res) => {
-  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Bangkok' });
-  const { data, error } = await supabase.from('Sales').select('total')
-    .gte('created_at', `${today}T00:00:00+07:00`).lt('created_at', `${today}T23:59:59.999+07:00`);
+  const days = Array.from({ length: DAYS }, (_, i) => bkkDay(Date.now() - (DAYS - 1 - i) * 86400000));
+  const { data, error } = await supabase.from('Sales').select('total, subtotal, created_at, Sale_Items(product_id, price)')
+    .gte('created_at', `${days[0]}T00:00:00+07:00`);
   if (error) return res.json({ salesToday: null, salesTodayCount: null }); // ยังไม่ได้สร้างตาราง: ไม่ทำให้หน้าภาพรวมพัง
-  res.json({ salesToday: money(data.reduce((s, r) => s + Number(r.total), 0)), salesTodayCount: data.length });
+
+  const daily = days.map((date) => ({ date, total: 0, count: 0 }));
+  const byDate = Object.fromEntries(daily.map((d) => [d.date, d]));
+  data.forEach((s) => {
+    const d = byDate[bkkDay(s.created_at)];
+    if (d) { d.total = money(d.total + Number(s.total)); d.count += 1; }
+  });
+
+  // ยอดตามแบรนด์: ราคาแต่ละเรือนหักส่วนลดของบิลตามสัดส่วน (รวมกันแล้วเท่ายอดสุทธิ)
+  // Catalog ล่ม = ไม่ส่งยอดตามแบรนด์ (null) แทนการรวมทุกอย่างเป็นแบรนด์เดียว
+  const products = await callService('catalog', '/api/products').catch(() => null);
+  const brandOf = Object.fromEntries((products || []).map((p) => [String(p.id), (p.brands && p.brands.name) || 'ไม่ระบุแบรนด์']));
+  const brandTotals = {};
+  data.forEach((s) => {
+    const ratio = Number(s.subtotal) > 0 ? Number(s.total) / Number(s.subtotal) : 0;
+    (s.Sale_Items || []).forEach((item) => {
+      const brand = brandOf[String(item.product_id)] || 'ไม่ระบุแบรนด์';
+      brandTotals[brand] = (brandTotals[brand] || 0) + Number(item.price) * ratio;
+    });
+  });
+  const ranked = Object.entries(brandTotals).map(([brand, total]) => ({ brand, total: money(total) })).sort((a, b) => b.total - a.total);
+  const rest = ranked.slice(TOP_BRANDS);
+  const salesByBrand = ranked.slice(0, TOP_BRANDS).concat(rest.length
+    ? [{ brand: `อื่น ๆ (${rest.length})`, total: money(rest.reduce((sum, r) => sum + r.total, 0)), other: true }] : []);
+
+  const todayRow = daily[daily.length - 1];
+  res.json({
+    salesToday: todayRow.total, salesTodayCount: todayRow.count,
+    sales7d: money(daily.reduce((sum, d) => sum + d.total, 0)), sales7dCount: daily.reduce((sum, d) => sum + d.count, 0),
+    salesDaily: daily, salesByBrand: products ? salesByBrand : null,
+  });
 };

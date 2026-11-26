@@ -1,19 +1,12 @@
 import { useState } from 'react';
 import { getAuditLogs } from '../adminApi';
-import { PageHeader, FilterBar, DateFilter, countTabs, Table, Td, Badge, SearchInput, FilterSelect, useLoad, card } from '../ui';
+import { PageHeader, FilterBar, DateFilter, countTabs, Table, Td, Badge, SearchInput, FilterSelect, Modal, CloseButton, ACTIONS, ENTITIES, useLoad, useFilter, card } from '../ui';
 
-const ACTIONS = { CREATE: ['เพิ่ม', 'on'], UPDATE: ['แก้ไข', 'off'], STATUS: ['เปลี่ยนสถานะ', 'off'], ROLE: ['เปลี่ยน Role', 'off'], IMAGES: ['เพิ่มรูป', 'on'], DELETE: ['ลบ', 'bad'] };
 // ตัวกรองแบบ CRUD: เปลี่ยนสถานะ / Role / เพิ่มรูป นับเป็นการแก้ไข
 const CRUD = { CREATE: 'CREATE', UPDATE: 'UPDATE', STATUS: 'UPDATE', ROLE: 'UPDATE', IMAGES: 'UPDATE', DELETE: 'DELETE' };
 const CRUD_OPTIONS = [['CREATE', 'เพิ่ม'], ['UPDATE', 'แก้ไข'], ['DELETE', 'ลบ']];
-const ENTITIES = { products: 'สินค้า', brands: 'แบรนด์', categories: 'หมวดหมู่', inventory: 'สต็อก', bookings: 'การจอง', users: 'ผู้ใช้', locations: 'สาขา', sales: 'การขาย' };
 
 const noFilter = { entity: '', action: '', date: '' };
-
-// วันที่ตามเวลาเครื่อง รูปแบบ YYYY-MM-DD (ตรงกับค่าของ <input type="date">)
-function localDate(value) {
-  return new Date(value).toLocaleDateString('sv-SE');
-}
 
 function parse(text) {
   try { return text ? JSON.parse(text) : null; } catch { return text; }
@@ -61,64 +54,56 @@ function ChangesModal({ log, onClose }) {
   const [label] = ACTIONS[log.action] || [log.action];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div onClick={function (e) { e.stopPropagation(); }} className={`${card} flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden shadow-2xl`}>
-        <div className="flex items-start justify-between border-b border-white/[0.1] px-7 pt-6 pb-4">
-          <div>
-            <h2 className="text-xl font-light text-white">{label}{ENTITIES[log.entity] || log.entity}</h2>
-            <p className="mt-1 text-xs text-neutral-300">
-              {log.user ? (log.user.full_name || log.user.email) : '-'} · {new Date(log.created_at).toLocaleString('th-TH')}
-              {log.entity_id && <span className="ml-2 font-mono text-neutral-400">#{String(log.entity_id).slice(0, 8)}</span>}
-            </p>
-          </div>
-          <button type="button" onClick={onClose} aria-label="ปิด" className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-neutral-300 hover:bg-white/5 hover:text-white">
-            <i className="fa-solid fa-xmark" />
-          </button>
+    <Modal onClose={onClose} className={`${card} flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden shadow-2xl`}>
+      <div className="flex items-start justify-between border-b border-white/10 px-7 pt-6 pb-4">
+        <div>
+          <h2 className="text-xl font-light text-white">{label}{ENTITIES[log.entity] || log.entity}</h2>
+          <p className="mt-1 text-xs text-neutral-300">
+            {log.user ? (log.user.full_name || log.user.email) : '-'} · {new Date(log.created_at).toLocaleString('th-TH')}
+            {log.entity_id && <span className="ml-2 font-mono text-neutral-400">#{String(log.entity_id).slice(0, 8)}</span>}
+          </p>
         </div>
-
-        <div className="min-h-0 overflow-y-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="sticky top-0 border-b border-white/[0.12] bg-[#141416] text-xs text-neutral-300">
-              <tr>
-                <th className="w-48 px-7 py-3 font-normal">ช่อง</th>
-                {showBefore && <th className="px-4 py-3 font-normal">{showAfter ? 'ค่าเดิม' : 'ข้อมูลที่ถูกลบ'}</th>}
-                {showAfter && <th className="px-4 py-3 font-normal">{showBefore ? 'ค่าใหม่' : 'ข้อมูลที่เพิ่ม'}</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/[0.1]">
-              {keys.map(function (k) {
-                return (
-                  <tr key={k}>
-                    <td className="px-7 py-3 text-neutral-300">{FIELD_LABELS[k] || k}</td>
-                    {showBefore && <td className={`px-4 py-3 break-all ${showAfter ? 'text-red-300/90' : 'text-neutral-100'}`}>{display(before[k])}</td>}
-                    {showAfter && <td className={`px-4 py-3 break-all ${showBefore ? 'text-emerald-300' : 'text-neutral-100'}`}>{display(after[k])}</td>}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <CloseButton onClick={onClose} />
       </div>
-    </div>
+
+      <div className="min-h-0 overflow-y-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="sticky top-0 border-b border-white/12 bg-[#141416] text-xs text-neutral-300">
+            <tr>
+              <th className="w-48 px-7 py-3 font-normal">ช่อง</th>
+              {showBefore && <th className="px-4 py-3 font-normal">{showAfter ? 'ค่าเดิม' : 'ข้อมูลที่ถูกลบ'}</th>}
+              {showAfter && <th className="px-4 py-3 font-normal">{showBefore ? 'ค่าใหม่' : 'ข้อมูลที่เพิ่ม'}</th>}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-white/10">
+            {keys.map(function (k) {
+              return (
+                <tr key={k}>
+                  <td className="px-7 py-3 text-neutral-300">{FIELD_LABELS[k] || k}</td>
+                  {showBefore && <td className={`px-4 py-3 break-all ${showAfter ? 'text-red-300/90' : 'text-neutral-100'}`}>{display(before[k])}</td>}
+                  {showAfter && <td className={`px-4 py-3 break-all ${showBefore ? 'text-emerald-300' : 'text-neutral-100'}`}>{display(after[k])}</td>}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Modal>
   );
 }
 
 export default function AuditLogs() {
   const [logs] = useLoad(getAuditLogs);
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState(noFilter);
+  const [filter, setF, clearFilter] = useFilter(noFilter);
   const [viewing, setViewing] = useState(null);
   const filtering = filter.entity || filter.date;
-
-  function setF(key) {
-    return function (v) { setFilter({ ...filter, [key]: v }); };
-  }
 
   const rows = logs && logs.filter(function (l) {
     const who = l.user ? `${l.user.full_name} ${l.user.email}` : '';
     return (!filter.entity || l.entity === filter.entity)
       && (!filter.action || CRUD[l.action] === filter.action)
-      && (!filter.date || localDate(l.created_at) === filter.date)
+      && (!filter.date || new Date(l.created_at).toLocaleDateString('sv-SE') === filter.date)
       && `${who} ${l.entity_id}`.toLowerCase().includes(search.toLowerCase());
   });
 
@@ -129,7 +114,7 @@ export default function AuditLogs() {
       </PageHeader>
 
       <FilterBar tabs={countTabs(logs, CRUD_OPTIONS, function (l) { return CRUD[l.action]; })} value={filter.action} onChange={setF('action')}
-        onClear={filtering && function () { setFilter({ ...noFilter, action: filter.action }); }}>
+        onClear={filtering && function () { clearFilter({ action: filter.action }); }}>
         <FilterSelect value={filter.entity} onChange={setF('entity')} all="ทุกส่วน" options={Object.entries(ENTITIES)} />
         <DateFilter value={filter.date} onChange={setF('date')} />
       </FilterBar>
@@ -138,6 +123,7 @@ export default function AuditLogs() {
         rows={rows}
         renderRow={function (l) {
           const [label, tone] = ACTIONS[l.action] || [l.action, 'off'];
+          const { keys } = changedFields(l);
           return (
             <>
               <Td className="whitespace-nowrap text-neutral-300">{new Date(l.created_at).toLocaleString('th-TH')}</Td>
@@ -149,18 +135,13 @@ export default function AuditLogs() {
               <Td>{ENTITIES[l.entity] || l.entity}</Td>
               <Td className="font-mono text-xs text-neutral-300">{l.entity_id ? String(l.entity_id).slice(0, 8) : '-'}</Td>
               <Td className="max-w-xs">
-                {(function () {
-                  const { keys } = changedFields(l);
-                  if (keys.length === 0) return <span className="text-neutral-400">-</span>;
-                  const names = keys.slice(0, 2).map(function (k) { return FIELD_LABELS[k] || k; }).join(', ');
-                  return (
-                    <button type="button" onClick={function () { setViewing(l); }}
-                      className="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-full border border-white/15 px-3 py-1.5 text-xs text-neutral-200 transition hover:border-white/50 hover:text-white">
-                      <i className="fa-solid fa-table-list text-[10px]" />
-                      <span className="truncate">{names}{keys.length > 2 && ` +${keys.length - 2}`}</span>
-                    </button>
-                  );
-                })()}
+                {keys.length === 0 ? <span className="text-neutral-400">-</span> : (
+                  <button type="button" onClick={function () { setViewing(l); }}
+                    className="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-full border border-white/15 px-3 py-1.5 text-xs text-neutral-200 transition hover:border-white/50 hover:text-white">
+                    <i className="fa-solid fa-table-list text-[10px]" />
+                    <span className="truncate">{keys.slice(0, 2).map(function (k) { return FIELD_LABELS[k] || k; }).join(', ')}{keys.length > 2 && ` +${keys.length - 2}`}</span>
+                  </button>
+                )}
               </Td>
             </>
           );

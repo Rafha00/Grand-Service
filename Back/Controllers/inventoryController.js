@@ -2,6 +2,8 @@ import { inventoryDb as supabase } from '../Config/db.js';
 import { callService } from '../Services/internal.js';
 
 const AVAILABLE_STATUSES = ['available', 'in_stock'];
+const DUPLICATE = '23505'; // Postgres unique violation
+const cleanSerial = (s) => String(s ?? '').trim().toUpperCase();
 
 export const getInventory = async (req, res) => {
     try {
@@ -75,11 +77,12 @@ export const createInventory = async (req, res) => {
             if (!item || !item.product_id) {
                 return res.status(400).json({ error: 'product_id is required for every item' });
             }
+            const serial = cleanSerial(item.serial_number);
+            if (!serial) return res.status(400).json({ message: 'กรุณาใส่ Serial ทุกเรือน' });
 
             rowsToInsert.push({
                 product_id: item.product_id,
-                sku: item.sku ?? null,
-                serial_number: item.serial_number ?? null,
+                serial_number: serial,
                 status: item.status || 'available',
                 location: item.location ?? null
             });
@@ -91,6 +94,7 @@ export const createInventory = async (req, res) => {
             .select();
 
         if (error) {
+            if (error.code === DUPLICATE) return res.status(409).json({ message: 'Serial ซ้ำกับที่มีในสต็อก' });
             return res.status(400).json({ error: error.message });
         }
 
@@ -153,11 +157,13 @@ export const getStockSummaryByProductId = async (req, res) => {
 export const updateInventory = async (req, res) => {
     try {
         const { id } = req.params;
-        const { sku, serial_number, status, location } = req.body;
+        const { serial_number, status, location } = req.body;
 
         const updatePayload = {};
-        if (sku !== undefined) updatePayload.sku = sku;
-        if (serial_number !== undefined) updatePayload.serial_number = serial_number;
+        if (serial_number !== undefined) {
+            updatePayload.serial_number = cleanSerial(serial_number);
+            if (!updatePayload.serial_number) return res.status(400).json({ message: 'กรุณาใส่ Serial' });
+        }
         if (status !== undefined) updatePayload.status = status;
         if (location !== undefined) updatePayload.location = location;
 
@@ -169,12 +175,15 @@ export const updateInventory = async (req, res) => {
             .from('Inventory')
             .update(updatePayload)
             .eq('id', id)
+            .neq('status', 'sold')
             .select()
-            .single();
+            .maybeSingle();
 
         if (error) {
+            if (error.code === DUPLICATE) return res.status(409).json({ message: 'Serial ซ้ำกับที่มีในสต็อก' });
             return res.status(400).json({ error: error.message });
         }
+        if (!data) return res.status(409).json({ message: 'เรือนนี้ขายแล้ว แก้ไขไม่ได้' });
 
         return res.status(200).json({
             message: 'Inventory updated successfully',

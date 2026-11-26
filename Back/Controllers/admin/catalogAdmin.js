@@ -27,7 +27,7 @@ export const shopProducts = async (req, res) => {
 };
 
 const PRODUCT_BUCKET = 'product-images';
-const TEXT_FIELDS = ['name', 'model', 'reference_number', 'condition', 'movement', 'case_size', 'case_material', 'warranty'];
+const TEXT_FIELDS = ['name', 'model', 'reference_number', 'sku','condition', 'movement', 'case_size', 'case_material', 'warranty'];
 
 // ดึงชื่อไฟล์ใน Storage จาก public URL (ถ้าเป็นลิงก์ภายนอกจะได้ null)
 const storagePathFromUrl = (url) => {
@@ -41,6 +41,7 @@ export const adminCreateProduct = async (req, res) => {
     const b = req.body;
     const row = Object.fromEntries(TEXT_FIELDS.map((k) => [k, String(b[k] ?? '').trim() || null]));
     if (!row.name) return res.status(400).json({ message: 'กรุณาใส่ชื่อสินค้า' });
+    if (row.sku) row.sku = row.sku.toUpperCase();
     if (!b.brand_id || !b.category_id) return res.status(400).json({ message: 'กรุณาเลือกแบรนด์และหมวดหมู่' });
 
     row.price = b.price === '' || b.price == null ? null : Number(b.price);
@@ -50,6 +51,7 @@ export const adminCreateProduct = async (req, res) => {
     row.is_active = b.is_active === true || b.is_active === 'true';
 
     const { data, error } = await supabase.from('Products').insert(row).select('*').single();
+    if (error?.code === '23505') return res.status(409).json({ message: 'SKU ซ้ำกับสินค้าอื่น' });
     if (error) throw error;
     res.status(201).json({ message: 'เพิ่มสินค้าแล้ว', product: data, data });
   } catch (err) {
